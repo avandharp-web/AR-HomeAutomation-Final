@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AR Home Automation System</title>
+    
+    <script src="https://aframe.io/releases/1.2.0/aframe.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image-aframe.prod.js"></script>
+
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+
+        /* UI Overlay Control Panel Container */
+        #control-panel {
+            position: absolute;
+            bottom: 30px;
+            left: 50%;
+            transform: translateX(-50%);
+            z-index: 999;
+            width: 85%;
+            max-width: 340px;
+            background: rgba(25, 25, 25, 0.9);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 16px;
+            padding: 16px;
+            color: white;
+            box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.37);
+            backdrop-filter: blur(4px);
+            display: none; 
+            text-align: center;
+        }
+
+        #appliance-title {
+            margin: 0 0 12px 0;
+            font-size: 1.2rem;
+            letter-spacing: 1px;
+            font-weight: 600;
+            text-transform: uppercase;
+        }
+
+        .btn-group {
+            display: flex;
+            gap: 10px;
+            justify-content: center;
+        }
+
+        .control-btn {
+            flex: 1;
+            padding: 12px;
+            border: none;
+            border-radius: 8px;
+            font-weight: bold;
+            cursor: pointer;
+            font-size: 0.95rem;
+            transition: all 0.2s ease;
+        }
+
+        .btn-on {
+            background-color: #2ec4b6;
+            color: white;
+        }
+
+        .btn-on:active {
+            background-color: #209e93;
+        }
+
+        .btn-off {
+            background-color: #e71d36;
+            color: white;
+        }
+
+        .btn-off:active {
+            background-color: #b91327;
+        }
+
+        .mindar-ui-scanning {
+            background: rgba(0, 0, 0, 0.6) !important;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="control-panel">
+        <h3 id="appliance-title">Device Control</h3>
+        <div class="btn-group">
+            <button class="control-btn btn-on" onclick="handleApplianceControl('ON')">TURN ON</button>
+            <button class="control-btn btn-off" onclick="handleApplianceControl('OFF')">TURN OFF</button>
+        </div>
+    </div>
+
+    <a-scene mindar-image="imageTargetSrc: ./targets.mind; autoStart: true; uiLoading: yes; uiError: yes; uiScanning: yes;" 
+             color-space="sRGB" 
+             renderer="colorManagement: true, physicallyCorrectLights: true" 
+             vr-mode-ui="enabled: false" 
+             device-orientation-permission-ui="enabled: false">
+        
+        <a-assets>
+            <a-asset-item id="bulbModel" src="./bulb.glb"></a-asset-item>
+            <a-asset-item id="fanModel" src="./fan.glb"></a-asset-item>
+            <a-asset-item id="acModel" src="./ac.glb"></a-asset-item>
+            <a-asset-item id="fridgeModel" src="./fridge.glb"></a-asset-item>
+        </a-assets>
+
+        <a-camera position="0 0 0" look-controls="enabled: false"></a-camera>
+
+        <a-entity id="bulb-target" mindar-image-target="targetIndex: 0">
+            <a-gltf-model id="bulb-mesh" src="#bulbModel" rotation="0 0 0" position="0 0 0" scale="2 2 2"></a-gltf-model>
+        </a-entity>
+
+        <a-entity id="fan-target" mindar-image-target="targetIndex: 1">
+            <a-gltf-model id="fan-mesh" src="#fanModel" rotation="0 0 0" position="0 0 0" scale="0.2 0.2 0.2"></a-gltf-model>
+        </a-entity>
+
+        <a-entity id="ac-target" mindar-image-target="targetIndex: 2">
+            <a-gltf-model id="ac-mesh" src="#acModel" rotation="0 -90 0" position="0 0.1 0" scale="0.002 0.002 0.002"></a-gltf-model>
+        </a-entity>
+
+        <a-entity id="fridge-target" mindar-image-target="targetIndex: 3">
+            <a-gltf-model id="fridge-mesh" src="#fridgeModel" rotation="0 0 0" position="0 0 0" scale="0.4 0.4 0.4"></a-gltf-model>
+        </a-entity>
+
+    </a-scene>
+
+    <script>
+        let activeAppliance = null;
+        const panel = document.getElementById('control-panel');
+        const panelTitle = document.getElementById('appliance-title');
+
+        // Config mappings matching targetIndex to custom IDs and specialized hex colors
+        const targetConfig = {
+            'bulb-target': { name: 'Smart Bulb', topic: 'home/bulb', meshId: '#bulb-mesh', activeColor: 0xFFD700 },     // Glowing Gold/Yellow
+            'fan-target': { name: 'Ceiling Fan', topic: 'home/fan', meshId: '#fan-mesh', activeColor: 0x00A8FF },      // Cool Blue
+            'ac-target': { name: 'Air Conditioner', topic: 'home/ac', meshId: '#ac-mesh', activeColor: 0x00E5FF },     // Ice Cyan
+            'fridge-target': { name: 'Refrigerator', topic: 'home/fridge', meshId: '#fridge-mesh', activeColor: 0x4CAF50 } // Eco Green
+        };
+
+        // Standardized baseline color when appliance is off
+        const DEACTIVATED_COLOR = 0x777777; // Neutral Matte Grey
+
+        // Attach scanning tracking loops
+        Object.keys(targetConfig).forEach((targetId) => {
+            const el = document.getElementById(targetId);
+            
+            el.addEventListener("targetFound", () => {
+                activeAppliance = targetConfig[targetId];
+                panelTitle.innerText = activeAppliance.name;
+                panel.style.display = 'block';
+                console.log(`${activeAppliance.name} Detected.`);
+            });
+
+            el.addEventListener("targetLost", () => {
+                setTimeout(() => {
+                    if (activeAppliance && targetConfig[targetId].name === activeAppliance.name) {
+                        panel.style.display = 'none';
+                        activeAppliance = null;
+                    }
+                }, 1000);
+            });
+        });
+
+        // Method 1: Target underlying Three.js node primitives to handle material updates directly
+        function handleApplianceControl(action) {
+            if (!activeAppliance) return;
+            
+            console.log(`Action Triggers: Sending ${action} command to topic [${activeAppliance.topic}]`);
+            
+            // Look up our designated structural 3D element
+            const modelEntity = document.querySelector(activeAppliance.meshId);
+            
+            if (modelEntity) {
+                const mesh = modelEntity.getObject3D('mesh');
+                if (mesh) {
+                    // Traverse through model layers to update child textures/materials securely
+                    mesh.traverse((node) => {
+                        if (node.isMesh && node.material) {
+                            if (action === 'ON') {
+                                node.material.color.setHex(activeAppliance.activeColor);
+                            } else {
+                                node.material.color.setHex(DEACTIVATED_COLOR);
+                            }
+                        }
+                    });
+                }
+            }
+
+            // Local browser alert system for isolated verification testing
+            alert(`${activeAppliance.name} hardware command simulated: ${action}`);
+        }
+    </script>
+</body>
+</html>
