@@ -7,6 +7,7 @@
     
     <script src="https://aframe.io/releases/1.2.0/aframe.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image-aframe.prod.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/paho-mqtt/1.0.1/mqttws31.min.js"></script>
 
     <style>
         body {
@@ -142,7 +143,31 @@
         // Standardized baseline color when appliance is off
         const DEACTIVATED_COLOR = 0x777777; // Neutral Matte Grey
 
-        // Attach scanning tracking loops
+        // --- MODIFICATION 2: MQTT LIVE GATEWAY INITIALIZATION ---
+        // GitHub Pages uses HTTPS, meaning the browser requires Secure WebSockets (WSS) over Port 8884
+        const brokerHost = "broker.hivemq.com";
+        const brokerPort = 8884;
+        const randomClientId = "AR_Automation_" + Math.floor(Math.random() * 100000);
+        
+        const mqttClient = new Paho.MQTT.Client(brokerHost, brokerPort, randomClientId);
+
+        mqttClient.onConnectionLost = (responseObject) => {
+            console.log("MQTT Gateway Interrupted: " + responseObject.errorMessage);
+            setTimeout(connectMqtt, 3000); // Reconnect loop
+        };
+
+        function connectMqtt() {
+            mqttClient.connect({
+                useSSL: true, 
+                timeout: 3,
+                onSuccess: () => { console.log("MQTT WSS Pipeline Online."); },
+                onFailure: (err) => { console.log("MQTT Connection Failed: ", err); }
+            });
+        }
+        
+        connectMqtt(); // Boot connections instantly
+
+        // Attach scanning tracking loops (STRICTLY UNCHANGED)
         Object.keys(targetConfig).forEach((targetId) => {
             const el = document.getElementById(targetId);
             
@@ -169,7 +194,7 @@
             
             console.log(`Action Triggers: Sending ${action} command to topic [${activeAppliance.topic}]`);
             
-            // Look up our designated structural 3D element
+            // Look up our designated structural 3D element (STRICTLY UNCHANGED)
             const modelEntity = document.querySelector(activeAppliance.meshId);
             
             if (modelEntity) {
@@ -186,6 +211,18 @@
                         }
                     });
                 }
+            }
+
+            // --- MODIFICATION 3: REAL HARDWARE NETWORK DISPATCH ROUTINE ---
+            if (mqttClient.isConnected()) {
+                const message = new Paho.MQTT.Message(action); // Outbound payloads: "ON" or "OFF"
+                message.destinationName = activeAppliance.topic;
+                message.qos = 1; 
+                mqttClient.send(message);
+                console.log(`Dispatched packet to hardware target successfully.`);
+            } else {
+                console.warn("MQTT Pipeline offline. Re-establishing handshakes...");
+                connectMqtt();
             }
 
             // Local browser alert system for isolated verification testing
